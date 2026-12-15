@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AZURE PARK — Admin &amp; Gate Operations Console</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #F8FAFC;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Admin Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm tracking-wider">
+          AZ
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-slate-900 tracking-tight text-base">AZURE PARK ADMIN</h1>
+            <span id="db-status-badge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+              Firestore DB
+            </span>
+          </div>
+          <p class="text-xs text-slate-500">Reservation Approval, Transaction Ledger &amp; Excel Export</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-export-top" onclick="exportToExcel()" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 transition">
+          Export to Excel
+        </button>
+        <a href="index.html" target="_blank" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition">
+          Customer App ↗
+        </a>
+        <button id="btn-lock-top" onclick="lockAdmin()" class="hidden px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-300 transition">
+          Lock
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <!-- PIN Lock Screen -->
+    <div id="lock-screen" class="max-w-md mx-auto mt-10 card rounded-xl p-6 text-center space-y-4">
+      <div class="w-11 h-11 rounded-xl bg-slate-900 text-white mx-auto flex items-center justify-center font-bold text-sm">
+        PIN
+      </div>
+      <div>
+        <h2 class="text-lg font-bold text-slate-900">Operator Sign-In</h2>
+        <p class="text-xs text-slate-500 mt-1">Enter Admin PIN to process Azure Park reservations and view database records.</p>
+      </div>
+      <form onsubmit="unlockAdmin(event)" class="space-y-3">
+        <input id="pin-input" type="password" maxlength="6" placeholder="••••"
+          class="w-full text-center tracking-[0.5em] font-mono text-lg py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900" />
+        <p id="pin-error" class="hidden text-xs text-rose-600 font-medium">Incorrect PIN.</p>
+        <button type="submit" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg transition">
+          Unlock Admin Console
+        </button>
+      </form>
+      <button type="button" onclick="quickUnlock()" class="text-xs text-slate-500 hover:text-slate-900 underline">
+        
+      </button>
+    </div>
+
+    <!-- Dashboard -->
+    <div id="dashboard" class="hidden space-y-6">
+      <!-- Gross Cash & GCash + Operations KPIs -->
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div class="card rounded-xl p-4">
+          <p class="text-xs font-medium text-slate-500">Gross Cash</p>
+          <p id="kpi-gross-cash" class="text-xl font-bold text-slate-900 mt-1 font-mono">₱0.00</p>
+          <p id="kpi-cash-count" class="text-[11px] text-slate-400 mt-0.5">0 active bookings</p>
+        </div>
+        <div class="card rounded-xl p-4">
+          <p class="text-xs font-medium text-slate-500">Gross GCash</p>
+          <p id="kpi-gross-gcash" class="text-xl font-bold text-slate-900 mt-1 font-mono">₱0.00</p>
+          <p id="kpi-gcash-count" class="text-[11px] text-slate-400 mt-0.5">0 active bookings</p>
+        </div>
+        <div class="card rounded-xl p-4">
+          <p class="text-xs font-medium text-slate-500">Total Gross</p>
+          <p id="kpi-gross-total" class="text-xl font-bold text-slate-900 mt-1 font-mono">₱0.00</p>
+          <p id="kpi-txn-total" class="text-[11px] text-slate-400 mt-0.5">0 saved txns</p>
+        </div>
+        <div class="card rounded-xl p-4">
+          <p class="text-xs font-medium text-slate-500">Pending Approvals</p>
+          <p id="kpi-pending" class="text-xl font-bold text-slate-900 mt-1">0</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">Awaiting review</p>
+        </div>
+        <div class="card rounded-xl p-4">
+          <p class="text-xs font-medium text-slate-500">Reserved / Parked</p>
+          <p id="kpi-active" class="text-xl font-bold text-slate-900 mt-1">0</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">Active bays</p>
+        </div>
+        <div class="card rounded-xl p-4">
+          <p class="text-xs font-medium text-slate-500">Available Bays</p>
+          <p id="kpi-available" class="text-xl font-bold text-slate-900 mt-1">16 <span class="text-xs font-normal text-slate-400">/ 16</span></p>
+          <p class="text-[11px] text-slate-400 mt-0.5">Open slots</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Main Left Column: Reservation Queue + Saved Transactions Ledger (8 cols) -->
+        <div class="lg:col-span-8 space-y-6">
+          <!-- Reservation Queue -->
+          <div class="card rounded-xl overflow-hidden">
+            <div class="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button onclick="setFilter('all')" id="flt-all" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white">All</button>
+                <button onclick="setFilter('pending')" id="flt-pending" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100">Pending</button>
+                <button onclick="setFilter('approved')" id="flt-approved" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100">Approved</button>
+                <button onclick="setFilter('checked-in')" id="flt-checked-in" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100">Parked</button>
+                <button onclick="setFilter('completed')" id="flt-completed" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100">History</button>
+              </div>
+              <input id="admin-search" type="text" oninput="renderQueue()" placeholder="Search plate or name..."
+                class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900 w-48" />
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th class="py-3 px-4">Ticket / Driver</th>
+                    <th class="py-3 px-4">Plate &amp; Bay</th>
+                    <th class="py-3 px-4">Schedule &amp; Payment</th>
+                    <th class="py-3 px-4">Status</th>
+                    <th class="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="queue-tbody" class="divide-y divide-slate-100 text-xs"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Saved Transactions Ledger -->
+          <div class="card rounded-xl overflow-hidden">
+            <div class="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900">Saved Transactions Log</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Stored in Firestore: records approvals (+gross), cancellations (-gross), check-ins, and declines.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <select id="txn-method-filter" onchange="renderTransactions()"
+                  class="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900">
+                  <option value="all">All Methods</option>
+                  <option value="Cash at Gate">Cash Only</option>
+                  <option value="GCash">GCash Only</option>
+                </select>
+                <button onclick="exportToExcel()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition">
+                  Export to Excel
+                </button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th class="py-3 px-4">Txn ID / Time</th>
+                    <th class="py-3 px-4">Ticket / Plate / Bay</th>
+                    <th class="py-3 px-4">Action</th>
+                    <th class="py-3 px-4">Method / Ref</th>
+                    <th class="py-3 px-4 text-right">Gross Impact</th>
+                  </tr>
+                </thead>
+                <tbody id="txn-tbody" class="divide-y divide-slate-100 text-xs"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Panel: Bay Override & Tariff (4 cols) -->
+        <div class="lg:col-span-4 space-y-6">
+          <div class="card rounded-xl p-5">
+            <h3 class="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">Bay Override (Walk-In)</h3>
+            <p class="text-xs text-slate-500 mt-2 mb-3">Click any unbooked bay to toggle Available / Occupied.</p>
+            <div id="admin-bay-grid" class="grid grid-cols-4 gap-2"></div>
+          </div>
+
+          <div class="card rounded-xl p-5 space-y-4">
+            <h3 class="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">Tariff &amp; Reset</h3>
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Car Base (3h ₱)</label>
+                <input id="cfg-car-base" type="number" min="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono" />
+              </div>
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Car Add'l (/hr ₱)</label>
+                <input id="cfg-car-hr" type="number" min="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono" />
+              </div>
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Moto Base (3h ₱)</label>
+                <input id="cfg-moto-base" type="number" min="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono" />
+              </div>
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Moto Add'l (/hr ₱)</label>
+                <input id="cfg-moto-hr" type="number" min="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono" />
+              </div>
+            </div>
+            <button onclick="saveRates()" class="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition">
+              Save Tariff Rates
+            </button>
+            <button onclick="resetAll()" class="w-full py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-semibold rounded-lg transition">
+              Reset All Data &amp; Transactions
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      setDoc,
+      updateDoc,
+      getDocs,
+      onSnapshot,
+      writeBatch
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBdjbOZk9TS8faF8oik1-8DJnW7tgBjnu8",
+      authDomain: "azure-park-system.firebaseapp.com",
+      projectId: "azure-park-system",
+      storageBucket: "azure-park-system.firebasestorage.app",
+      messagingSenderId: "520361302379",
+      appId: "1:520361302379:web:06ae220eead60cf296942e",
+      measurementId: "G-XR0F1Z8QV5"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const ADMIN_PIN = '2026';
+
+    const DEFAULT_BAYS = [
+      { id: 'A1', zone: 'car', status: 'available' }, { id: 'A2', zone: 'car', status: 'available' },
+      { id: 'A3', zone: 'car', status: 'available' }, { id: 'A4', zone: 'car', status: 'available' },
+      { id: 'A5', zone: 'car', status: 'available' }, { id: 'A6', zone: 'car', status: 'available' },
+      { id: 'A7', zone: 'car', status: 'available' }, { id: 'A8', zone: 'car', status: 'available' },
+      { id: 'A9', zone: 'car', status: 'available' }, { id: 'A10', zone: 'car', status: 'available' },
+      { id: 'M1', zone: 'moto', status: 'available' }, { id: 'M2', zone: 'moto', status: 'available' },
+      { id: 'M3', zone: 'moto', status: 'available' }, { id: 'M4', zone: 'moto', status: 'available' },
+      { id: 'M5', zone: 'moto', status: 'available' }, { id: 'M6', zone: 'moto', status: 'available' }
+    ];
+
+    const DEFAULT_RATES = { carBase: 50, carHourly: 20, motoBase: 30, motoHourly: 10 };
+
+    let baysState = [...DEFAULT_BAYS];
+    let reservationsState = [];
+    let transactionsState = [];
+    let ratesState = { ...DEFAULT_RATES };
+    let unlocked = false;
+    let activeFilter = 'all';
+
+    async function ensureSeededCollections() {
+      const rateRef = doc(db, 'config', 'rates');
+      const baysSnap = await getDocs(collection(db, 'bays'));
+      if (baysSnap.empty) {
+        const batch = writeBatch(db);
+        DEFAULT_BAYS.forEach(b => batch.set(doc(db, 'bays', b.id), b));
+        batch.set(rateRef, DEFAULT_RATES, { merge: true });
+        await batch.commit();
+      } else {
+        await setDoc(rateRef, DEFAULT_RATES, { merge: true });
+      }
+    }
+
+    function setDbBadge(text, isError = false) {
+      const el = document.getElementById('db-status-badge');
+      if (!el) return;
+      el.textContent = text;
+      el.className = isError
+        ? 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200'
+        : 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+    }
+
+    function startListeners() {
+      onSnapshot(collection(db, 'bays'), (snap) => {
+        setDbBadge('Firestore Connected');
+        if (!snap.empty) {
+          const map = new Map(snap.docs.map(d => [d.id, d.data()]));
+          baysState = DEFAULT_BAYS.map(def => {
+            const live = map.get(def.id);
+            return live ? { id: def.id, zone: live.zone || def.zone, status: live.status || 'available' } : def;
+          });
+          renderAll();
+        }
+      }, (err) => {
+        console.error('Bays error:', err);
+        setDbBadge('Firestore Error', true);
+      });
+
+      onSnapshot(collection(db, 'reservations'), (snap) => {
+        reservationsState = snap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        renderAll();
+      });
+
+      onSnapshot(collection(db, 'transactions'), (snap) => {
+        transactionsState = snap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+        renderAll();
+      });
+
+      onSnapshot(doc(db, 'config', 'rates'), (snap) => {
+        if (snap.exists()) {
+          ratesState = { ...DEFAULT_RATES, ...snap.data() };
+          syncInputs();
+          renderAll();
+        }
+      });
+    }
+
+    window.unlockAdmin = function(e) {
+      e.preventDefault();
+      if (document.getElementById('pin-input').value.trim() === ADMIN_PIN) {
+        unlocked = true;
+        document.getElementById('pin-error').classList.add('hidden');
+        document.getElementById('pin-input').value = '';
+        syncAuthUI();
+        syncInputs();
+        renderAll();
+      } else {
+        document.getElementById('pin-error').classList.remove('hidden');
+      }
+    };
+
+    window.quickUnlock = function() {
+      unlocked = true;
+      syncAuthUI();
+      syncInputs();
+      renderAll();
+    };
+
+    window.lockAdmin = function() {
+      unlocked = false;
+      syncAuthUI();
+    };
+
+    function syncAuthUI() {
+      document.getElementById('lock-screen').classList.toggle('hidden', unlocked);
+      document.getElementById('dashboard').classList.toggle('hidden', !unlocked);
+      document.getElementById('btn-lock-top').classList.toggle('hidden', !unlocked);
+      document.getElementById('btn-export-top').classList.toggle('hidden', !unlocked);
+    }
+
+    function syncInputs() {
+      document.getElementById('cfg-car-base').value = ratesState.carBase;
+      document.getElementById('cfg-car-hr').value = ratesState.carHourly;
+      document.getElementById('cfg-moto-base').value = ratesState.motoBase;
+      document.getElementById('cfg-moto-hr').value = ratesState.motoHourly;
+    }
+
+    window.setFilter = function(f) {
+      activeFilter = f;
+      ['all', 'pending', 'approved', 'checked-in', 'completed'].forEach(id => {
+        const el = document.getElementById(`flt-${id}`);
+        el.className = id === f
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100';
+      });
+      renderQueue();
+    };
+
+    function getNetGrossForTicket(ticketId) {
+      return transactionsState
+        .filter(t => t.ticketId === ticketId)
+        .reduce((sum, t) => sum + (Number(t.grossDelta) || 0), 0);
+    }
+
+    window.updateStatus = async function(ticketId, nextStatus) {
+      const res = reservationsState.find(r => r.id === ticketId);
+      if (!res) return;
+
+      const prevStatus = res.status;
+      const baseAmount = Number(res.amount) || 0;
+      const currentNetGross = getNetGrossForTicket(res.id);
+
+      let nextBayStatus = null;
+      if (nextStatus === 'approved') nextBayStatus = 'reserved';
+      else if (nextStatus === 'checked-in') nextBayStatus = 'occupied';
+      else if (nextStatus === 'completed' || nextStatus === 'rejected') nextBayStatus = 'available';
+
+      let grossDelta = 0;
+      let actionLabel = nextStatus;
+
+      if (nextStatus === 'approved') {
+        actionLabel = 'Accepted / Approved';
+        if (currentNetGross <= 0) grossDelta = baseAmount;
+      } else if (nextStatus === 'checked-in') {
+        actionLabel = 'Checked-In';
+        if (currentNetGross <= 0) grossDelta = baseAmount;
+      } else if (nextStatus === 'completed') {
+        if (prevStatus === 'approved') {
+          actionLabel = 'Cancelled (Gross Deducted)';
+          if (currentNetGross > 0) grossDelta = -currentNetGross;
+        } else {
+          actionLabel = 'Checked-Out / Completed';
+        }
+      } else if (nextStatus === 'rejected') {
+        actionLabel = 'Declined';
+        if (currentNetGross > 0) grossDelta = -currentNetGross;
+      }
+
+      const txnId = 'TXN-' + Math.floor(100000 + Math.random() * 900000);
+      const txnRecord = {
+        txnId,
+        timestamp: new Date().toISOString(),
+        ticketId: res.id,
+        driver: res.name,
+        plate: res.plate,
+        bayId: res.bayId,
+        vehicleType: res.vehicleType,
+        action: actionLabel,
+        paymentMethod: res.paymentMethod,
+        gcashRef: res.gcashRef || 'N/A',
+        amount: baseAmount,
+        grossDelta
+      };
+
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'reservations', res.id), { status: nextStatus });
+        if (nextBayStatus && res.bayId) {
+          batch.update(doc(db, 'bays', res.bayId), { status: nextBayStatus });
+        }
+        batch.set(doc(db, 'transactions', txnId), txnRecord);
+        await batch.commit();
+        showToast(`${ticketId} → ${actionLabel}`);
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to update status in Firestore.', 'error');
+      }
+    };
+
+    window.toggleBay = async function(bayId) {
+      const bay = baysState.find(b => b.id === bayId);
+      if (!bay) return;
+      const locked = reservationsState.find(r => r.bayId === bayId && ['pending', 'approved', 'checked-in'].includes(r.status));
+      if (locked) {
+        showToast(`Bay ${bayId} has active ticket ${locked.id}.`, 'error');
+        return;
+      }
+      const nextStatus = bay.status === 'available' ? 'occupied' : 'available';
+      try {
+        await updateDoc(doc(db, 'bays', bayId), { status: nextStatus });
+        showToast(`Bay ${bayId} → ${nextStatus.toUpperCase()}`);
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to update bay.', 'error');
+      }
+    };
+
+    window.saveRates = async function() {
+      const nextRates = {
+        carBase: Math.max(0, parseFloat(document.getElementById('cfg-car-base').value) || 0),
+        carHourly: Math.max(0, parseFloat(document.getElementById('cfg-car-hr').value) || 0),
+        motoBase: Math.max(0, parseFloat(document.getElementById('cfg-moto-base').value) || 0),
+        motoHourly: Math.max(0, parseFloat(document.getElementById('cfg-moto-hr').value) || 0)
+      };
+      try {
+        await setDoc(doc(db, 'config', 'rates'), nextRates, { merge: true });
+        showToast('Tariff rates saved to Firestore.');
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to save rates.', 'error');
+      }
+    };
+
+    window.resetAll = async function() {
+      if (!confirm('Clear all reservations, saved transactions, and reset all bays to Available in Firestore?')) return;
+      try {
+        const resSnap = await getDocs(collection(db, 'reservations'));
+        const txnSnap = await getDocs(collection(db, 'transactions'));
+        const batch = writeBatch(db);
+
+        resSnap.forEach(d => batch.delete(d.ref));
+        txnSnap.forEach(d => batch.delete(d.ref));
+        DEFAULT_BAYS.forEach(b => batch.set(doc(db, 'bays', b.id), b));
+
+        await batch.commit();
+        showToast('Firestore reset to clean slate.');
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to reset database.', 'error');
+      }
+    };
+
+    function getGrossSummary() {
+      const cashDelta = transactionsState
+        .filter(t => t.paymentMethod === 'Cash at Gate')
+        .reduce((sum, t) => sum + (Number(t.grossDelta) || 0), 0);
+
+      const gcashDelta = transactionsState
+        .filter(t => t.paymentMethod === 'GCash')
+        .reduce((sum, t) => sum + (Number(t.grossDelta) || 0), 0);
+
+      const activeCashCount = reservationsState.filter(
+        r => r.paymentMethod === 'Cash at Gate' && ['approved', 'checked-in', 'completed'].includes(r.status) && getNetGrossForTicket(r.id) > 0
+      ).length;
+
+      const activeGcashCount = reservationsState.filter(
+        r => r.paymentMethod === 'GCash' && ['approved', 'checked-in', 'completed'].includes(r.status) && getNetGrossForTicket(r.id) > 0
+      ).length;
+
+      return {
+        grossCash: cashDelta,
+        grossGcash: gcashDelta,
+        grossTotal: cashDelta + gcashDelta,
+        cashCount: activeCashCount,
+        gcashCount: activeGcashCount,
+        totalTxns: transactionsState.length
+      };
+    }
+
+    function renderAll() {
+      const summary = getGrossSummary();
+      const pending = reservationsState.filter(r => r.status === 'pending').length;
+      const active = reservationsState.filter(r => ['approved', 'checked-in'].includes(r.status)).length;
+      const avail = baysState.filter(b => b.status === 'available').length;
+
+      document.getElementById('kpi-gross-cash').textContent = `₱${summary.grossCash.toFixed(2)}`;
+      document.getElementById('kpi-cash-count').textContent = `${summary.cashCount} active booking${summary.cashCount === 1 ? '' : 's'}`;
+
+      document.getElementById('kpi-gross-gcash').textContent = `₱${summary.grossGcash.toFixed(2)}`;
+      document.getElementById('kpi-gcash-count').textContent = `${summary.gcashCount} active booking${summary.gcashCount === 1 ? '' : 's'}`;
+
+      document.getElementById('kpi-gross-total').textContent = `₱${summary.grossTotal.toFixed(2)}`;
+      document.getElementById('kpi-txn-total').textContent = `${summary.totalTxns} saved log${summary.totalTxns === 1 ? '' : 's'}`;
+
+      document.getElementById('kpi-pending').textContent = pending;
+      document.getElementById('kpi-active').textContent = active;
+      document.getElementById('kpi-available').innerHTML = `${avail} <span class="text-xs font-normal text-slate-400">/ ${baysState.length}</span>`;
+
+      renderQueue();
+      renderTransactions();
+      renderBays();
+    }
+
+    window.renderQueue = function() {
+      const tbody = document.getElementById('queue-tbody');
+      const q = (document.getElementById('admin-search')?.value || '').trim().toUpperCase();
+      const rows = reservationsState.filter(r => {
+        if (activeFilter !== 'all' && r.status !== activeFilter) return false;
+        if (q && !r.id.includes(q) && !r.plate.includes(q) && !(r.name || '').toUpperCase().includes(q)) return false;
+        return true;
+      });
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-slate-400">No reservations in this queue.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = rows.map(r => {
+        let btns = '<span class="text-slate-400">Closed</span>';
+        if (r.status === 'pending') {
+          btns = `<button onclick="updateStatus('${r.id}','approved')" class="px-2.5 py-1 rounded bg-slate-900 text-white font-semibold">Accept</button>
+                  <button onclick="updateStatus('${r.id}','rejected')" class="px-2.5 py-1 rounded bg-white text-rose-600 border border-slate-200 ml-1">Decline</button>`;
+        } else if (r.status === 'approved') {
+          btns = `<button onclick="updateStatus('${r.id}','checked-in')" class="px-2.5 py-1 rounded bg-slate-900 text-white font-semibold">Check-In</button>
+                  <button onclick="updateStatus('${r.id}','completed')" class="px-2.5 py-1 rounded bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 ml-1">Cancel</button>`;
+        } else if (r.status === 'checked-in') {
+          btns = `<button onclick="updateStatus('${r.id}','completed')" class="px-2.5 py-1 rounded bg-emerald-700 text-white font-semibold">Check-Out</button>`;
+        }
+
+        return `
+          <tr class="hover:bg-slate-50/70">
+            <td class="py-3.5 px-4">
+              <div class="font-mono font-bold text-slate-900">${r.id}</div>
+              <div class="font-medium text-slate-700">${escapeHtml(r.name || '')}</div>
+              <div class="text-[11px] text-slate-400">${escapeHtml(r.phone || '')}</div>
+            </td>
+            <td class="py-3.5 px-4">
+              <div class="font-mono font-bold text-slate-900">${escapeHtml(r.plate || '')}</div>
+              <div class="text-[11px] text-slate-500">Bay <strong class="font-mono">${r.bayId}</strong> • ${r.vehicleType === 'car' ? 'Car/SUV' : 'Motorcycle'}</div>
+            </td>
+            <td class="py-3.5 px-4">
+              <div class="text-slate-800 font-medium">${new Date(r.arrival).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} (${r.duration}h)</div>
+              <div class="text-[11px] text-slate-500">₱${Number(r.amount || 0).toFixed(2)} • ${r.paymentMethod}${r.gcashRef && r.gcashRef !== 'N/A' ? ` (${escapeHtml(r.gcashRef)})` : ''}</div>
+            </td>
+            <td class="py-3.5 px-4">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase bg-slate-100 text-slate-700 border border-slate-200">${r.status}</span>
+            </td>
+            <td class="py-3.5 px-4 text-right whitespace-nowrap">${btns}</td>
+          </tr>
+        `;
+      }).join('');
+    };
+
+    window.renderTransactions = function() {
+      const tbody = document.getElementById('txn-tbody');
+      const methodFilter = document.getElementById('txn-method-filter')?.value || 'all';
+
+      const txns = transactionsState.filter(t => {
+        if (methodFilter !== 'all' && t.paymentMethod !== methodFilter) return false;
+        return true;
+      });
+
+      if (!txns.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-slate-400">No saved transactions yet.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = txns.map(t => {
+        const dt = new Date(t.timestamp).toLocaleString('en-PH', {
+          month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+        });
+        const delta = Number(t.grossDelta) || 0;
+        let impactHtml = `<span class="font-mono text-slate-400">₱0.00</span>`;
+        if (delta > 0) {
+          impactHtml = `<span class="font-mono font-bold text-emerald-700">+₱${delta.toFixed(2)}</span>`;
+        } else if (delta < 0) {
+          impactHtml = `<span class="font-mono font-bold text-rose-600">-₱${Math.abs(delta).toFixed(2)}</span>`;
+        }
+
+        return `
+          <tr class="hover:bg-slate-50/70">
+            <td class="py-3 px-4">
+              <div class="font-mono font-semibold text-slate-900">${t.txnId}</div>
+              <div class="text-[11px] text-slate-400">${dt}</div>
+            </td>
+            <td class="py-3 px-4">
+              <div class="font-mono font-semibold text-slate-800">${t.ticketId} • ${escapeHtml(t.plate || '')}</div>
+              <div class="text-[11px] text-slate-500">Bay ${t.bayId} • ${escapeHtml(t.driver || '')}</div>
+            </td>
+            <td class="py-3 px-4">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">${escapeHtml(t.action)}</span>
+            </td>
+            <td class="py-3 px-4">
+              <div class="font-medium text-slate-800">${escapeHtml(t.paymentMethod)}</div>
+              <div class="text-[11px] font-mono text-slate-400">${escapeHtml(t.gcashRef || 'N/A')}</div>
+            </td>
+            <td class="py-3 px-4 text-right whitespace-nowrap">${impactHtml}</td>
+          </tr>
+        `;
+      }).join('');
+    };
+
+    function renderBays() {
+      document.getElementById('admin-bay-grid').innerHTML = baysState.map(b => {
+        let cls = 'bg-white border-slate-300 text-slate-800 hover:border-slate-900';
+        if (b.status === 'reserved') cls = 'bg-amber-50 border-amber-300 text-amber-900';
+        if (b.status === 'occupied') cls = 'bg-slate-900 border-slate-900 text-white';
+        return `<button onclick="toggleBay('${b.id}')" class="p-2 rounded-lg border text-center transition ${cls}">
+          <div class="font-mono font-bold text-xs">${b.id}</div>
+          <div class="text-[10px] capitalize opacity-80">${b.status}</div>
+        </button>`;
+      }).join('');
+    }
+
+    window.exportToExcel = function() {
+      const summary = getGrossSummary();
+      const nowStr = new Date().toLocaleString('en-PH');
+
+      const txnRows = transactionsState.map(t => {
+        const dt = new Date(t.timestamp).toLocaleString('en-PH');
+        const delta = Number(t.grossDelta) || 0;
+        const formattedDelta = delta < 0 ? `-₱${Math.abs(delta).toFixed(2)}` : `₱${delta.toFixed(2)}`;
+        return `
+          <tr>
+            <td>${escapeHtml(t.txnId)}</td>
+            <td>${escapeHtml(dt)}</td>
+            <td>${escapeHtml(t.ticketId)}</td>
+            <td>${escapeHtml(t.driver || '')}</td>
+            <td>${escapeHtml(t.plate || '')}</td>
+            <td>${escapeHtml(t.bayId)}</td>
+            <td>${t.vehicleType === 'car' ? 'Car/SUV' : 'Motorcycle'}</td>
+            <td>${escapeHtml(t.action)}</td>
+            <td>${escapeHtml(t.paymentMethod)}</td>
+            <td>${escapeHtml(t.gcashRef || 'N/A')}</td>
+            <td style="text-align:right;">${formattedDelta}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const excelHtml = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office"
+              xmlns:x="urn:schemas-microsoft-com:office:excel"
+              xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+          <meta charset="UTF-8" />
+          <style>
+            table { border-collapse: collapse; font-family: Arial, sans-serif; font-size: 11pt; }
+            th, td { border: 1px solid #CBD5E1; padding: 6px 10px; }
+            th { background-color: #0F172A; color: #FFFFFF; font-weight: bold; }
+            .summary-label { background-color: #F8FAFC; font-weight: bold; }
+            .total-row td { background-color: #E2E8F0; font-weight: bold; }
+          </style>
+        </head>
+        <body>
+          <h3>AZURE PARK — Net Gross Revenue &amp; Transactions Report</h3>
+          <p>Generated: ${escapeHtml(nowStr)}</p>
+
+          <table>
+            <thead>
+              <tr>
+                <th colspan="2">Net Gross Revenue Summary (PHP)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="summary-label">Net Gross Cash (${summary.cashCount} active bookings)</td>
+                <td style="text-align:right;">₱${summary.grossCash.toFixed(2)}</td>
+              </tr>
+              <tr>
+                <td class="summary-label">Net Gross GCash (${summary.gcashCount} active bookings)</td>
+                <td style="text-align:right;">₱${summary.grossGcash.toFixed(2)}</td>
+              </tr>
+              <tr class="total-row">
+                <td>NET TOTAL GROSS REVENUE</td>
+                <td style="text-align:right;">₱${summary.grossTotal.toFixed(2)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <br/>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Txn ID</th>
+                <th>Timestamp</th>
+                <th>Ticket ID</th>
+                <th>Driver Name</th>
+                <th>Plate Number</th>
+                <th>Bay</th>
+                <th>Vehicle Type</th>
+                <th>Action</th>
+                <th>Payment Method</th>
+                <th>GCash Reference</th>
+                <th>Gross Impact (PHP)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${txnRows || '<tr><td colspan="11" style="text-align:center;">No transactions recorded</td></tr>'}
+            </tbody>
+          </table>
+        </body>
+        </html>
+      `;
+
+      const blob = new Blob([excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      link.href = url;
+      link.download = `Azure-Park-Transactions-${dateStamp}.xls`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      showToast('Excel report (.xls) downloaded.');
+    };
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg, type = 'neutral') {
+      const el = document.createElement('div');
+      el.className = `px-4 py-2.5 rounded-lg shadow-lg text-xs font-medium ${type === 'error' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'}`;
+      el.textContent = msg;
+      document.getElementById('toast-container').appendChild(el);
+      setTimeout(() => el.remove(), 3000);
+    }
+
+    renderAll();
+    ensureSeededCollections().then(startListeners).catch(() => startListeners());
+  </script>
+</body>
+</html>
